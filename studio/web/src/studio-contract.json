@@ -1,0 +1,17 @@
+{
+  "studio_version": "0.9.0-rc.1",
+  "api_schema": 1,
+  "report_schema": 1,
+  "engine_version": "0.6.0",
+  "required_routes": {
+    "/api/v1/overview": "GET",
+    "/api/v1/synthetic/window": "GET",
+    "/api/v1/synthetic/preprocessed": "GET",
+    "/api/v1/compression/capabilities": "GET",
+    "/api/v1/compression/example": "GET",
+    "/api/v1/compression/compare": "POST",
+    "/api/v1/research/report": "GET",
+    "/api/v1/research/export": "GET",
+    "/api/v1/research/status": "GET"
+  }
+}

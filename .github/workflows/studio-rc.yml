@@ -1,0 +1,105 @@
+name: Research Studio RC
+
+on:
+  pull_request:
+    paths:
+      - 'studio/**'
+      - 'neurotrace/**'
+      - 'scripts/audit-release.py'
+      - '.github/workflows/studio-rc.yml'
+      - 'pyproject.toml'
+      - '.gitignore'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  synthetic-studio:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version-file: studio/.python-version
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: studio/web/.node-version
+          cache: npm
+          cache-dependency-path: studio/web/package-lock.json
+      - name: Install pinned synthetic test environment
+        run: |
+          python -m venv .venv-studio
+          .venv-studio/bin/python -m pip install setuptools==78.1.0 -r studio/requirements-qa.lock
+          .venv-studio/bin/python -m pip install --no-build-isolation --no-deps -e .
+          .venv-studio/bin/python -m pip install -r studio/requirements-torch-cpu.lock
+          .venv-studio/bin/python -m pip install --no-deps 'torch==2.16.0+cpu' --index-url https://download.pytorch.org/whl/cpu
+          .venv-studio/bin/python -m pip check
+          npm --prefix studio/web ci --no-audit --no-fund
+      - name: Verify API, frozen scientific data and launcher
+        run: |
+          .venv-studio/bin/python -m unittest discover -s studio/tests -v
+          .venv-studio/bin/python - <<'CHECK'
+          import zlib
+          import numpy as np
+          from hashlib import sha256
+          from studio.api.generate_intelligence import cohort
+          from neurotrace.eeg_codec import encode, decode
+          print("Zlib runtime:", zlib.ZLIB_RUNTIME_VERSION)
+          for split in ("design", "development"):
+              samples = cohort(split).samples
+              print(split, sha256(samples.tobytes()).hexdigest())
+              for window in samples:
+                  blob = encode(window[None], "zlib", 0)
+                  assert np.array_equal(decode(blob), window[None])
+          print("Lossless portability verified.")
+          CHECK
+          .venv-studio/bin/python -m studio.tests.launcher_smoke
+      - name: Verify the frontend and browser integration
+        working-directory: studio/web
+        env:
+          STUDIO_PYTHON: ${{ github.workspace }}/.venv-studio/bin/python
+        run: |
+          npm run typecheck
+          npm test
+          npx playwright install --with-deps chromium --only-shell
+          npm run test:e2e
+      - name: Audit checkout and reachable history
+        run: python scripts/audit-release.py
+
+
+  fedora-reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify exact frozen results in Fedora 45
+        run: |
+          docker run --rm -i \
+            -v "$GITHUB_WORKSPACE:/source:ro" \
+            -e OMP_NUM_THREADS=1 \
+            -e OPENBLAS_NUM_THREADS=1 \
+            registry.fedoraproject.org/fedora:45 bash -se <<'FEDORA'
+          dnf install -y python3.12 zlib-ng-compat-2.3.3-6.fc45
+          rpm -q zlib-ng-compat
+          mkdir /tmp/neurotrace
+          cp -a /source/. /tmp/neurotrace/
+          cd /tmp/neurotrace
+          python3.12 -c 'import sys; assert sys.version_info[:3] == (3, 12, 16)'
+          python3.12 -m venv .venv-studio
+          .venv-studio/bin/python -m pip install setuptools==78.1.0 -r studio/requirements-qa.lock
+          .venv-studio/bin/python -m pip install --no-build-isolation --no-deps -e .
+          .venv-studio/bin/python -m pip install -r studio/requirements-torch-cpu.lock
+          .venv-studio/bin/python -m pip install --no-deps 'torch==2.16.0+cpu' --index-url https://download.pytorch.org/whl/cpu
+          .venv-studio/bin/python -m pip check
+          .venv-studio/bin/python -m studio.tests.verify_release_science
+          FEDORA

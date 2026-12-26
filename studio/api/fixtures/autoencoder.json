@@ -1,0 +1,10 @@
+{
+  "engine": "0.6.0",
+  "training_seed": 43,
+  "training_windows": 90,
+  "epochs": 2,
+  "torch": "2.16.0+cpu",
+  "latent_width": 8,
+  "sha256": "44509f44b4d9f1f89b43bc7bc4a9f48a3e9c7c7c79b0dbb695efbe0fbd1b5b32",
+  "decoder_sha256": "4abc77c84999baef61e9d074a24442b8969981905ee12ad1768fd525b8bd1fad"
+}
